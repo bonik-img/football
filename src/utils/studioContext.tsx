@@ -130,7 +130,14 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
     const vid = cameraVideoEls.current.get(cameraId);
     if (vid) {
-      vid.srcObject = null;
+      try {
+        vid.pause();
+        vid.srcObject = null;
+        vid.removeAttribute('src');
+        vid.load(); // Explicitly release decoder buffer memory on 4GB PCs
+      } catch {
+        // Ignore
+      }
       cameraVideoEls.current.delete(cameraId);
     }
     studioAudioMixer.syncCameraStream(cameraId, null, false, 0);
@@ -254,6 +261,16 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setMetrics(m);
     });
 
+    socket.on(
+      'stream:bitrate-advice',
+      ({ bitrateKbps }: { bitrateKbps: number; droppedDelta: number }) => {
+        showToast(
+          `Weak network detected — bitrate auto-adjusted to ${bitrateKbps} kbps (resolution unchanged)`,
+          'info',
+        );
+      },
+    );
+
     socket.on('camera:joined', ({ cameraId }: { cameraId: string }) => {
       showToast('Phone camera connected', 'success');
       socket.emit('camera:request-offer', { cameraId });
@@ -341,12 +358,12 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     };
   }, [cleanupCameraPeer, showToast, stopMediaRecorder]);
 
-  // Audio level meter loop — throttled in Low Resource Mode to reduce React re-renders
+  // Audio level meter loop — heavily throttled in Low Resource Mode to reduce React re-renders
   useEffect(() => {
-    const intervalMs = state.lowResourceMode ? 450 : 120;
+    const intervalMs = state.lowResourceMode ? 650 : 180;
     const levelTimer = setInterval(() => {
       const next = studioAudioMixer.getLevel();
-      setAudioLevel((prev) => (Math.abs(prev - next) > 0.01 ? next : prev));
+      setAudioLevel((prev) => (Math.abs(prev - next) > 1 ? next : prev));
     }, intervalMs);
     return () => clearInterval(levelTimer);
   }, [state.lowResourceMode]);

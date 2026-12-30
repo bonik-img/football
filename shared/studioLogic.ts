@@ -165,7 +165,7 @@ export function computeAdaptiveQuality(
 
   const resolutions: CameraQualityPreset[] = ['480p', '720p', '1080p'];
   const resIdx = Math.max(0, resolutions.indexOf(current.resolution));
-  const fpsOptions: CameraFpsOption[] = [24, 30, 60];
+  const fpsOptions: CameraFpsOption[] = [15, 24, 30, 60];
   const fpsIdx = Math.max(0, fpsOptions.indexOf(current.fps));
 
   const severeCongestion = stats.packetLossPct >= 5 || stats.rttMs >= 260;
@@ -327,25 +327,33 @@ export function buildFfmpegLiveStreamArgs(params: {
   const isVaapi = params.encoder === 'h264_vaapi';
 
   const encoderArgs: string[] = isNvenc
-    ? ['-c:v', 'h264_nvenc', '-preset', 'p4', '-tune', 'll', '-rc', 'cbr']
+    ? ['-c:v', 'h264_nvenc', '-preset', 'p4', '-tune', 'll', '-rc', 'cbr', '-bf', '0']
     : isQsv
-      ? ['-c:v', 'h264_qsv', '-preset', 'veryfast', '-look_ahead', '0']
+      ? ['-c:v', 'h264_qsv', '-preset', 'veryfast', '-look_ahead', '0', '-low_power', '1', '-bf', '0']
       : isAmf
         ? ['-c:v', 'h264_amf', '-quality', 'speed', '-rc', 'cbr']
         : isVaapi
           ? ['-c:v', 'h264_vaapi']
-          : ['-c:v', 'libx264', '-preset', 'veryfast', '-tune', 'zerolatency', '-threads', '0'];
+          : [
+              '-c:v',
+              'libx264',
+              '-preset',
+              'ultrafast',
+              '-tune',
+              'zerolatency',
+              '-threads',
+              '2',
+              '-bf',
+              '0',
+            ];
 
-  // Use hardware decode hint only when a hardware encoder is active
-  const hwAccelArgs = isNvenc || isQsv || isAmf || isVaapi ? ['-hwaccel', 'auto'] : [];
-
+  // Avoid forcing -hwaccel auto on stdin WebM/VP8 pipe (prevents failed HW decode retries on Intel HD iGPUs)
   return [
     '-hide_banner',
     '-loglevel',
     'info',
-    ...hwAccelArgs,
     '-fflags',
-    '+genpts',
+    '+genpts+nobuffer',
     '-i',
     'pipe:0',
     '-vf',
@@ -408,6 +416,79 @@ export function parseFfmpegProgressLine(line: string): {
     bitrateKbps: bitrateMatch ? Number(bitrateMatch[1]) : undefined,
     droppedFrames: dropMatch ? Number(dropMatch[1]) : undefined,
   };
+}
+
+export function evaluateHardwareWarnings(params: {
+  cpuUsagePct: number;
+  ramUsagePct: number;
+  ramTotalMb: number;
+  cpuCores: number;
+  resolution: OutputResolutionId;
+  fps: number;
+  connectedCameras: number;
+  droppedFrames: number;
+  streamStatus: string;
+  ffmpegAvailable: boolean;
+  verifiedHardwareEncoders: string[];
+}): string[] {
+  const warnings: string[] = [];
+  const isLowEndHost = params.ramTotalMb <= 6144 || params.cpuCores <= 4;
+
+  if (!params.ffmpegAvailable) {
+    warnings.push('FFmpeg was not detected on PATH. Live RTMPS output requires FFmpeg.');
+  }
+
+  if (params.cpuUsagePct >= 80) {
+    warnings.push(
+      'CPU usage is high. Keep Low Resource Mode ON, pause unused Preview, or use 1280×720 30 FPS.',
+    );
+  }
+
+  if (params.ramUsagePct >= 82) {
+    warnings.push(
+      `RAM usage is high (${params.ramUsagePct.toFixed(0)}%). Disconnect unused cameras and close extra browser tabs to avoid 4GB memory pressure.`,
+    );
+  }
+
+  if (isLowEndHost && (params.resolution === '1920x1080' || params.fps >= 60)) {
+    warnings.push(
+      `1920×1080 / 60 FPS may overload low-end PCs (${Math.round(params.ramTotalMb / 1024)}GB RAM, ${params.cpuCores} threads). Recommended target: 1280×720 at 30 FPS.`,
+    );
+  }
+
+  if (params.verifiedHardwareEncoders.length === 0 && params.ffmpegAvailable) {
+    warnings.push(
+      'No verified hardware encoder (Intel Quick Sync / NVENC / AMF) detected. Using libx264 ultrafast CPU fallback.',
+    );
+  }
+
+  if (isLowEndHost && params.connectedCameras >= 3) {
+    warnings.push(
+      `${params.connectedCameras} cameras connected on a limited PC. Keep cameras at 480p 15 FPS or disconnect idle slots for stability.`,
+    );
+  }
+
+  if (params.streamStatus === 'live' && params.droppedFrames > 15) {
+    warnings.push(
+      `Dropped frames detected (${params.droppedFrames}). Lower stream bitrate or verify upload speed.`,
+    );
+  }
+
+  return warnings;
+}
+
+/**
+ * Computes a gentle bitrate step-down on weak network without silently altering Final Stream Resolution.
+ */
+export function computeAutoBitrateStepDown(
+  currentBitrateKbps: number,
+  droppedFramesDelta: number,
+): number | null {
+  if (droppedFramesDelta < 10) return null;
+  const minFloor = 1200;
+  if (currentBitrateKbps <= minFloor) return null;
+  const next = Math.max(minFloor, Math.round((currentBitrateKbps * 0.85) / 100) * 100);
+  return next < currentBitrateKbps ? next : null;
 }
 
 // ======================== MATCH CLOCK & SCORE LOGIC ========================

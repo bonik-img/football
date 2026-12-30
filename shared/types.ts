@@ -11,7 +11,7 @@ export interface OutputResolution {
 }
 
 export type CameraQualityPreset = '480p' | '720p' | '1080p';
-export type CameraFpsOption = 24 | 30 | 60;
+export type CameraFpsOption = 15 | 24 | 30 | 60;
 export type QualityMode = 'auto' | 'manual';
 export type TransitionType = 'cut' | 'fade' | 'smooth';
 export type StreamStatus =
@@ -282,9 +282,13 @@ export interface SystemInfo {
   ffmpeg: {
     available: boolean;
     version: string | null;
-    hardwareEncoders: string[];
+    hardwareEncoders: string[]; // ONLY runtime-verified working encoders
+    listedHardwareEncoders?: string[]; // Listed in ffmpeg -encoders (may fail on missing driver/hardware)
     cpuEncoder: string | null;
   };
+  cpuCores?: number;
+  cpuModel?: string;
+  ramTotalMb?: number;
   nodeVersion: string;
   platform: string;
   maxUploadMb: number;

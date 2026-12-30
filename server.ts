@@ -4,6 +4,7 @@ import fs from 'fs';
 import http from 'http';
 import https from 'https';
 import multer from 'multer';
+import os from 'os';
 import path from 'path';
 import QRCode from 'qrcode';
 import {
@@ -173,12 +174,16 @@ app.get('/api/health', (_req, res) => {
 app.get('/api/system/info', (req, res) => {
   const httpsReady = hasLocalHttpsCerts() && process.env.ENABLE_LOCAL_HTTPS === 'true';
   const lanIps = getLanIpAddresses();
+  const cpus = os.cpus();
   res.json({
     lanIps,
     port: PORT,
     protocol: httpsReady ? 'https' : req.protocol === 'https' ? 'https' : 'http',
     httpsConfigured: hasLocalHttpsCerts(),
     ffmpeg: ffmpegEngine.getCapabilities(),
+    cpuCores: cpus.length,
+    cpuModel: cpus[0]?.model?.trim() || 'Unknown CPU',
+    ramTotalMb: Math.round(os.totalmem() / (1024 * 1024)),
     nodeVersion: process.version,
     platform: process.platform,
     maxUploadMb: MAX_UPLOAD_MB,

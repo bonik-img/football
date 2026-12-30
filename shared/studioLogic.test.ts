@@ -8,8 +8,10 @@ import {
   buildRtmpsTargetUrl,
   clampAdPlacement,
   computeAdaptiveQuality,
+  computeAutoBitrateStepDown,
   computeMatchClockSeconds,
   computeSafeCameraRect,
+  evaluateHardwareWarnings,
   formatDuration,
   formatMatchClock,
   getQualityDimensions,
@@ -26,7 +28,11 @@ import {
   transitionMatchClock,
   validateRtmpsUrl,
 } from './studioLogic';
-import { DEFAULT_CAMERA_FILTER, DEFAULT_LSHAPE_LAYOUTS } from './presets';
+import {
+  DEFAULT_CAMERA_FILTER,
+  DEFAULT_LSHAPE_LAYOUTS,
+  createInitialStudioState,
+} from './presets';
 
 test('16:9 output and camera resolutions return exact landscape dimensions', () => {
   assert.deepEqual(getResolutionDimensions('1920x1080'), { width: 1920, height: 1080 });
@@ -142,15 +148,15 @@ test('security helpers sanitize filenames, mask keys, and redact secrets', () =>
   );
 });
 
-test('buildFfmpegLiveStreamArgs outputs 16:9 FLV with HW accel hints when hardware encoder selected', () => {
-  const nvenc = buildFfmpegLiveStreamArgs({
+test('buildFfmpegLiveStreamArgs uses Intel QSV low_power and libx264 ultrafast without forced stdin hwaccel', () => {
+  const qsv = buildFfmpegLiveStreamArgs({
     settings: {
       rtmpsUrl: 'rtmps://live-api-s.facebook.com:443/rtmp/',
       hasStreamKey: true,
       streamKeyPreview: '••••1234',
-      resolution: '1920x1080',
+      resolution: '1280x720',
       fps: 30,
-      videoBitrateKbps: 4500,
+      videoBitrateKbps: 2800,
       audioBitrateKbps: 128,
       encoderPreference: 'auto',
       audio: {
@@ -164,11 +170,12 @@ test('buildFfmpegLiveStreamArgs outputs 16:9 FLV with HW accel hints when hardwa
       },
     },
     targetUrl: 'rtmps://live-api-s.facebook.com:443/rtmp/TEST_KEY',
-    encoder: 'h264_nvenc',
+    encoder: 'h264_qsv',
   });
-  assert.ok(nvenc.includes('-hwaccel'));
-  assert.ok(nvenc.includes('h264_nvenc'));
-  assert.ok(nvenc.some((a) => a.includes('1920:1080')));
+  assert.ok(!qsv.includes('-hwaccel'));
+  assert.ok(qsv.includes('h264_qsv'));
+  assert.ok(qsv.includes('-low_power'));
+  assert.ok(qsv.some((a) => a.includes('1280:720')));
 
   const cpu = buildFfmpegLiveStreamArgs({
     settings: {
@@ -177,7 +184,7 @@ test('buildFfmpegLiveStreamArgs outputs 16:9 FLV with HW accel hints when hardwa
       streamKeyPreview: '••••1234',
       resolution: '1280x720',
       fps: 30,
-      videoBitrateKbps: 3000,
+      videoBitrateKbps: 2800,
       audioBitrateKbps: 128,
       encoderPreference: 'cpu',
       audio: {
@@ -195,6 +202,8 @@ test('buildFfmpegLiveStreamArgs outputs 16:9 FLV with HW accel hints when hardwa
   });
   assert.ok(!cpu.includes('-hwaccel'));
   assert.ok(cpu.includes('libx264'));
+  assert.ok(cpu.includes('ultrafast'));
+  assert.ok(cpu.includes('-threads') && cpu.includes('2'));
   assert.ok(cpu.some((a) => a.includes('1280:720')));
 });
 
@@ -268,4 +277,40 @@ test('applyScoreMutation handles individual, bulk add/subtract, manual set, rese
   assert.equal(applyScoreMutation(start, { op: 'add', side: 'home', amount: -2 }).ok, false);
   assert.equal(applyScoreMutation(start, { op: 'add', side: 'away', amount: 1.5 }).ok, false);
   assert.equal(applyScoreMutation(start, { op: 'set', homeScore: -1, awayScore: 2 }).ok, false);
+});
+
+test('low-end PC defaults and automatic performance protection warnings match 4GB/i3 7th Gen target', () => {
+  const init = createInitialStudioState();
+  assert.equal(init.resolution, '1280x720');
+  assert.equal(init.streamSettings.resolution, '1280x720');
+  assert.equal(init.streamSettings.fps, 30);
+  assert.equal(init.lowResourceMode, true);
+  assert.equal(init.previewPaused, true);
+  assert.equal(init.transitionType, 'cut');
+  assert.equal(init.cameras[0].quality.resolution, '480p');
+  assert.equal(init.cameras[0].quality.fps, 15);
+
+  const warnings = evaluateHardwareWarnings({
+    cpuUsagePct: 86,
+    ramUsagePct: 89,
+    ramTotalMb: 4096,
+    cpuCores: 4,
+    resolution: '1920x1080',
+    fps: 60,
+    connectedCameras: 3,
+    droppedFrames: 22,
+    streamStatus: 'live',
+    ffmpegAvailable: true,
+    verifiedHardwareEncoders: [],
+  });
+  assert.ok(warnings.some((w) => w.includes('CPU')));
+  assert.ok(warnings.some((w) => w.includes('RAM')));
+  assert.ok(warnings.some((w) => w.includes('1920×1080')));
+  assert.ok(warnings.some((w) => w.includes('ultrafast')));
+  assert.ok(warnings.some((w) => w.includes('3 cameras')));
+  assert.ok(warnings.some((w) => w.includes('Dropped frames')));
+
+  assert.equal(computeAutoBitrateStepDown(2800, 12), 2400);
+  assert.equal(computeAutoBitrateStepDown(2800, 2), null);
+  assert.equal(computeAutoBitrateStepDown(1200, 20), null);
 });

@@ -14,19 +14,24 @@ import { UPLOAD_DIRS } from './config';
 export interface FfmpegCapabilities {
   available: boolean;
   version: string | null;
-  hardwareEncoders: string[];
+  hardwareEncoders: string[]; // Runtime-verified working hardware encoders ONLY
+  listedHardwareEncoders: string[]; // Reported by `ffmpeg -encoders`
   cpuEncoder: string | null;
 }
+
+const MAX_STDIN_BUFFER_BYTES = 2 * 1024 * 1024; // 2 MB cap prevents unbounded RAM queue on 4GB PCs
 
 class FfmpegStreamingEngine extends EventEmitter {
   private process: ChildProcessWithoutNullStreams | null = null;
   private activeSecret: string | null = null;
   private startedAtMs: number | null = null;
   private durationTimer: ReturnType<typeof setInterval> | null = null;
+  private stdinDraining = false;
   private capabilities: FfmpegCapabilities = {
     available: false,
     version: null,
     hardwareEncoders: [],
+    listedHardwareEncoders: [],
     cpuEncoder: null,
   };
   private status: StreamRuntimeStatus = {
@@ -58,6 +63,7 @@ class FfmpegStreamingEngine extends EventEmitter {
         available: false,
         version: null,
         hardwareEncoders: [],
+        listedHardwareEncoders: [],
         cpuEncoder: null,
       };
       this.status.ffmpegAvailable = false;
@@ -66,18 +72,46 @@ class FfmpegStreamingEngine extends EventEmitter {
 
     const firstLine = versionOut.stdout.split('\n')[0] || 'FFmpeg detected';
     const encodersOut = await this.runCommandCapture('ffmpeg', ['-hide_banner', '-encoders']);
-    const hwCandidates = ['h264_nvenc', 'h264_qsv', 'h264_amf', 'h264_vaapi'];
-    const hardwareEncoders = encodersOut.ok
+    // Prioritize Intel Quick Sync (h264_qsv) first for i3 7th Gen / Intel HD Graphics target
+    const hwCandidates = ['h264_qsv', 'h264_nvenc', 'h264_amf', 'h264_vaapi'];
+    const listedHardwareEncoders = encodersOut.ok
       ? hwCandidates.filter((enc) => encodersOut.stdout.includes(enc))
       : [];
-    const cpuEncoder = encodersOut.ok && encodersOut.stdout.includes('libx264')
-      ? 'libx264'
-      : null;
+
+    // NEVER claim a hardware encoder (like Intel QSV) works solely because it is listed;
+    // run a tiny 1-frame encode probe with a short timeout to verify real driver/hardware support.
+    const verifiedHardwareEncoders: string[] = [];
+    for (const enc of listedHardwareEncoders) {
+      const probeArgs = [
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-f',
+        'lavfi',
+        '-i',
+        'color=c=black:s=256x144:d=0.1',
+        '-frames:v',
+        '1',
+        '-c:v',
+        enc,
+        '-f',
+        'null',
+        '-',
+      ];
+      const probe = await this.runCommandCapture('ffmpeg', probeArgs, 3500);
+      if (probe.ok) {
+        verifiedHardwareEncoders.push(enc);
+      }
+    }
+
+    const cpuEncoder =
+      encodersOut.ok && encodersOut.stdout.includes('libx264') ? 'libx264' : null;
 
     this.capabilities = {
       available: true,
       version: firstLine.trim(),
-      hardwareEncoders,
+      hardwareEncoders: verifiedHardwareEncoders,
+      listedHardwareEncoders,
       cpuEncoder,
     };
     this.status.ffmpegAvailable = true;
@@ -87,22 +121,44 @@ class FfmpegStreamingEngine extends EventEmitter {
   private runCommandCapture(
     cmd: string,
     args: string[],
+    timeoutMs = 10_000,
   ): Promise<{ ok: boolean; stdout: string; stderr: string }> {
     return new Promise((resolve) => {
+      let settled = false;
+      const done = (res: { ok: boolean; stdout: string; stderr: string }) => {
+        if (settled) return;
+        settled = true;
+        resolve(res);
+      };
       try {
         const proc = spawn(cmd, args, { shell: false });
         let stdout = '';
         let stderr = '';
+        const timer = setTimeout(() => {
+          try {
+            proc.kill('SIGKILL');
+          } catch {
+            // Ignore
+          }
+          done({ ok: false, stdout, stderr: stderr + '\nProbe timed out.' });
+        }, timeoutMs);
+        timer.unref();
         proc.stdout.on('data', (chunk: Buffer) => {
-          stdout += chunk.toString('utf8');
+          if (stdout.length < 256_000) stdout += chunk.toString('utf8');
         });
         proc.stderr.on('data', (chunk: Buffer) => {
-          stderr += chunk.toString('utf8');
+          if (stderr.length < 64_000) stderr += chunk.toString('utf8');
         });
-        proc.on('error', () => resolve({ ok: false, stdout, stderr }));
-        proc.on('close', (code) => resolve({ ok: code === 0, stdout, stderr }));
+        proc.on('error', () => {
+          clearTimeout(timer);
+          done({ ok: false, stdout, stderr });
+        });
+        proc.on('close', (code) => {
+          clearTimeout(timer);
+          done({ ok: code === 0, stdout, stderr });
+        });
       } catch {
-        resolve({ ok: false, stdout: '', stderr: '' });
+        done({ ok: false, stdout: '', stderr: '' });
       }
     });
   }
@@ -267,6 +323,9 @@ class FfmpegStreamingEngine extends EventEmitter {
       proc.stdin.on('error', () => {
         // Pipe closed by FFmpeg during exit or RTMPS failure; handled in 'close'
       });
+      proc.stdin.on('drain', () => {
+        this.stdinDraining = false;
+      });
 
       proc.on('error', (err) => {
         const safeMsg = redactSecret(err.message, this.activeSecret);
@@ -324,8 +383,15 @@ class FfmpegStreamingEngine extends EventEmitter {
 
   writeVideoChunk(chunk: Buffer): boolean {
     if (!this.process || !this.process.stdin.writable) return false;
+    // Drop stale video frames under backpressure instead of queueing endlessly into 4GB RAM
+    if (this.stdinDraining || this.process.stdin.writableLength > MAX_STDIN_BUFFER_BYTES) {
+      this.status.droppedFrames += 1;
+      return false;
+    }
     try {
-      return this.process.stdin.write(chunk);
+      const ok = this.process.stdin.write(chunk);
+      if (!ok) this.stdinDraining = true;
+      return ok;
     } catch {
       return false;
     }
@@ -372,6 +438,7 @@ class FfmpegStreamingEngine extends EventEmitter {
       clearInterval(this.durationTimer);
       this.durationTimer = null;
     }
+    this.stdinDraining = false;
     this.process = null;
     this.activeSecret = null;
     this.startedAtMs = null;

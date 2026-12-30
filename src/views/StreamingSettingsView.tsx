@@ -250,12 +250,21 @@ export const StreamingSettingsView: React.FC = () => {
               }
               className="w-full bg-[#0B0E11] border border-[#2A3342] rounded-md px-3 py-2 text-slate-100"
             >
-              <option value="auto">Auto (Prefer Hardware)</option>
-              <option value="hardware">Hardware GPU</option>
-              <option value="cpu">CPU (libx264)</option>
+              <option value="auto">Auto (Prefer Intel QSV / HW)</option>
+              <option value="hardware">Hardware GPU (Verified Only)</option>
+              <option value="cpu">CPU Fallback (libx264 ultrafast)</option>
             </select>
           </label>
         </div>
+
+        {(form.resolution === '1920x1080' || form.fps >= 60) && (
+          <div className="flex items-start gap-2.5 px-3.5 py-2.5 rounded-md bg-amber-500/10 border border-amber-500/35 text-xs text-amber-200">
+            <AlertTriangle className="h-4 w-4 text-amber-400 shrink-0 mt-0.5" />
+            <span>
+              <strong>Low-End PC Notice:</strong> 1920×1080 / 60 FPS requires strong CPU/GPU headroom. On <strong>4GB RAM · Intel Core i3 7th Gen</strong> PCs, keep <strong>1280×720 · 30 FPS</strong> for stable streaming.
+            </span>
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[#222A36]">
           <button
@@ -430,22 +439,37 @@ export const StreamingSettingsView: React.FC = () => {
             </p>
           </div>
           <div className="bg-[#0B0E11] rounded-md p-3 space-y-1">
-            <p className="text-slate-400">Available H.264 Encoders</p>
+            <p className="text-slate-400">Verified H.264 Encoders (Runtime Tested)</p>
             <p className="font-mono text-slate-200">
               {systemInfo?.ffmpeg.available
                 ? [
                     ...systemInfo.ffmpeg.hardwareEncoders,
-                    ...(systemInfo.ffmpeg.cpuEncoder ? [systemInfo.ffmpeg.cpuEncoder] : []),
+                    ...(systemInfo.ffmpeg.cpuEncoder ? [`${systemInfo.ffmpeg.cpuEncoder} (ultrafast)`] : []),
                   ].join(', ') || 'None detected'
                 : '—'}
             </p>
+            {systemInfo?.ffmpeg.listedHardwareEncoders &&
+              systemInfo.ffmpeg.listedHardwareEncoders.length >
+                systemInfo.ffmpeg.hardwareEncoders.length && (
+                <p className="text-[11px] text-amber-300/90">
+                  Listed but failed runtime test:{' '}
+                  {systemInfo.ffmpeg.listedHardwareEncoders
+                    .filter((e) => !systemInfo.ffmpeg.hardwareEncoders.includes(e))
+                    .join(', ')}
+                </p>
+              )}
           </div>
           <div className="bg-[#0B0E11] rounded-md p-3 space-y-1">
-            <p className="text-slate-400">GPU Telemetry (nvidia-smi)</p>
+            <p className="text-slate-400">Host CPU / RAM / GPU</p>
             <p className="font-mono text-slate-200">
+              {systemInfo?.cpuCores ? `${systemInfo.cpuCores} threads` : '—'} ·{' '}
+              {systemInfo?.ramTotalMb
+                ? `${(systemInfo.ramTotalMb / 1024).toFixed(1)} GB RAM`
+                : '—'}{' '}
+              ·{' '}
               {metrics && metrics.gpuUsagePct !== null
-                ? `${metrics.gpuName || 'GPU'} · ${metrics.gpuUsagePct.toFixed(0)}%`
-                : 'N/A (not available on this host)'}
+                ? `${metrics.gpuName || 'GPU'} ${metrics.gpuUsagePct.toFixed(0)}%`
+                : 'GPU N/A'}
             </p>
           </div>
           <div className="bg-[#0B0E11] rounded-md p-3 space-y-1">

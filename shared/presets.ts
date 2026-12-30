@@ -373,9 +373,9 @@ export function createDefaultCameraSlots(
     facingMode: 'environment',
     quality: {
       mode: 'auto',
-      resolution: '720p',
-      fps: 30,
-      bitrateKbps: 2000,
+      resolution: '480p',
+      fps: 15,
+      bitrateKbps: 900,
     },
     filter: { ...DEFAULT_CAMERA_FILTER },
     stats: {
@@ -395,11 +395,11 @@ export function createDefaultCameraSlots(
 
 export function createInitialStudioState(): StudioState {
   return {
-    resolution: '1920x1080',
-    lowResourceMode: false,
-    previewPaused: false,
-    transitionType: 'fade',
-    transitionDurationMs: 360,
+    resolution: '1280x720',
+    lowResourceMode: true,
+    previewPaused: true,
+    transitionType: 'cut',
+    transitionDurationMs: 280,
     previewCameraId: 'cam1',
     programCameraId: 'cam1',
     previewSceneId: 'scene-main',
@@ -486,9 +486,9 @@ export function createInitialStudioState(): StudioState {
       rtmpsUrl: DEFAULT_FACEBOOK_RTMPS_URL,
       hasStreamKey: false,
       streamKeyPreview: '',
-      resolution: '1920x1080',
+      resolution: '1280x720',
       fps: 30,
-      videoBitrateKbps: 4500,
+      videoBitrateKbps: 2800,
       audioBitrateKbps: 128,
       encoderPreference: 'auto',
       audio: {

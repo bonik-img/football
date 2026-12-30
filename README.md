@@ -29,18 +29,25 @@
 - **QR Code:** `qrcode`
 - **File Uploads:** `multer` (strict MIME + extension validation)
 
-## 4. System Requirements (হার্ডওয়্যার ও সফটওয়্যার প্রয়োজনীয়তা)
-- **OS:** Windows 10/11 (64-bit), macOS, অথবা Linux
-- **1080p 16:9 Multi-Camera Streaming-এর জন্য প্রস্তাবিত PC:**
-  - CPU: Intel Core i5 (10th Gen+) বা AMD Ryzen 5 (3600+)
-  - RAM: ন্যূনতম 8GB (16GB প্রস্তাবিত)
-  - GPU (ঐচ্ছিক, রিসোর্স বাঁচাতে প্রস্তাবিত):
-    - **NVIDIA:** GTX/RTX সিরিজ (`h264_nvenc` + বাস্তব `nvidia-smi` GPU % মনিটরিং)
-    - **Intel:** Quick Sync সাপোর্টেড iGPU (`h264_qsv`)
-    - **AMD:** Radeon AMF সাপোর্টেড GPU (`h264_amf`)
-    - *দ্রষ্টব্য: `nvidia-smi` না থাকলে Dashboard-এ GPU Usage হিসেবে `N/A` দেখানো হয় (ভুয়া সংখ্যা দেখানো হয় না)।*
-  - Network: PC ও সব Phone একই High-Speed Wi-Fi (5GHz প্রস্তাবিত) নেটওয়ার্কে সংযুক্ত থাকতে হবে
-  - Internet Upload Speed: 720p-এর জন্য ন্যূনতম 5 Mbps, 1080p-এর জন্য ন্যূনতম 8–10 Mbps
+## 4. Target Low-End PC Specifications ও Limitations (হার্ডওয়্যার ও সীমাবদ্ধতা)
+- **Primary Target PC (Default Settings এই PC-এর জন্য টিউন করা):**
+  - **OS:** Windows 10 / Windows 11 (64-bit)
+  - **CPU:** Intel Core i3 (7th Generation)
+  - **RAM:** 4GB
+  - **GPU:** Integrated Intel HD Graphics (আলাদা GPU না থাকলে)
+- **Default Low Resource Settings:**
+  - Stream Resolution: **`1280 × 720` (HD 16:9)**, **`30 FPS`**, **`2800 kbps`**
+  - Camera Preview: **`480p`**, **`15 FPS`** (`900 kbps`)
+  - Background Preview: **Paused (OFF)** এবং **Low Resource Mode: ON**
+  - Encoder: Runtime-verified **Intel Quick Sync (`h264_qsv`)** পাওয়া গেলে তা ব্যবহার করে, নতুবা **`libx264` (`-preset ultrafast -threads 2`)** CPU fallback-এ চলে
+  - FFmpeg stdin buffer **2 MB** সীমায় বাঁধা, যাতে 4GB RAM PC-তে Memory Leak বা OOM ক্র্যাশ না হয়
+- **Important Limitations (বাস্তব সীমাবদ্ধতা):**
+  - 4GB RAM-এ Windows 10/11 এবং ব্রাউজার একসঙ্গে চালালে মেমোরি খুব সীমিত থাকে — অতিরিক্ত ব্রাউজার ট্যাব ও অপ্রয়োজনীয় অ্যাপ বন্ধ রাখুন।
+  - **`720p 30 FPS`** হলো প্রধান লক্ষ্যমাত্রা; একাধিক **1080p ক্যামেরা** বা **60 FPS** একসঙ্গে চালানোর নিশ্চয়তা দেওয়া যায় না।
+  - Studio শুধু `ffmpeg -encoders` তালিকা দেখে Intel Quick Sync কাজ করছে বলে দাবি করে না; **বাস্তব ১-ফ্রেম এনকোড প্রোব** পাস করলেই কেবল verified হিসেবে দেখায়।
+  - `nvidia-smi` না থাকলে Intel/AMD iGPU-এর ক্ষেত্রে GPU Usage **`N/A`** দেখানো হয় (কখনোই ভুয়া মান দেখানো হয় না)।
+  - বাস্তব **i3 7th Gen + 4GB RAM** Windows PC-তে প্রকৃত পারফরম্যান্স টেস্ট ছাড়া কম CPU/GPU ব্যবহারের নিশ্চয়তা দেওয়া সম্ভব নয়।
+- **Recommended Network:** PC ও সব Phone একই 5GHz Wi-Fi নেটওয়ার্কে রাখুন। 720p-এর জন্য ন্যূনতম 4–5 Mbps upload speed প্রয়োজন।
 
 ## 5. Windows Setup & Hardware Encoding
 1. Node.js (LTS v20/v22), FFmpeg এবং Git ইনস্টল করুন।

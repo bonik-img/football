@@ -135,6 +135,7 @@ function drawFilteredCameraSource(
   alpha: number,
   isLiveConnected: boolean,
   cameraName: string,
+  lowResourceMode: boolean,
 ) {
   ctx.save();
   ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
@@ -184,15 +185,17 @@ function drawFilteredCameraSource(
     const labelY = y + h * 0.5;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.shadowColor = 'rgba(0,0,0,0.85)';
-    ctx.shadowBlur = Math.max(4, 10 * scale);
+    if (!lowResourceMode) {
+      ctx.shadowColor = 'rgba(0,0,0,0.85)';
+      ctx.shadowBlur = Math.max(4, 10 * scale);
+    }
     ctx.fillStyle = 'rgba(248,250,252,0.96)';
     ctx.font = `600 ${Math.max(13, Math.round(52 * scale))}px "Barlow Condensed", sans-serif`;
     ctx.fillText(cameraName ? `${cameraName} — Standby` : 'No Camera Connected', x + w / 2, labelY - Math.max(10, 22 * scale));
     ctx.fillStyle = 'rgba(226,232,240,0.9)';
     ctx.font = `400 ${Math.max(10, Math.round(28 * scale))}px "DM Sans", sans-serif`;
     ctx.fillText('Scan QR or open /cam1 – /cam6', x + w / 2, labelY + Math.max(10, 24 * scale));
-    ctx.shadowBlur = 0;
+    if (!lowResourceMode) ctx.shadowBlur = 0;
   }
 
   ctx.restore();
@@ -258,6 +261,7 @@ function drawScoreboard(
   wallClockMs: number,
   serverTimeOffsetMs: number,
   xShift: number,
+  lowResourceMode: boolean,
 ) {
   const x = (scoreboard.x / 100) * canvasWidth + xShift;
   const y = (scoreboard.y / 100) * canvasHeight;
@@ -288,16 +292,20 @@ function drawScoreboard(
   ctx.save();
   ctx.globalAlpha = Math.max(0, Math.min(1, scoreboard.opacity));
 
-  // Subtle broadcast drop shadow
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
-  ctx.shadowBlur = Math.max(2, 12 * scaleFactor);
-  ctx.shadowOffsetY = Math.max(1, 3 * scaleFactor);
+  // Skip shadowBlur in Low Resource Mode to reduce Intel HD Graphics fill cost
+  if (!lowResourceMode) {
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
+    ctx.shadowBlur = Math.max(2, 12 * scaleFactor);
+    ctx.shadowOffsetY = Math.max(1, 3 * scaleFactor);
+  }
   drawRoundedRectPath(ctx, x, y, w, h, r);
   ctx.fillStyle = scoreboard.bgColor || '#111827';
   ctx.fill();
-  ctx.shadowColor = 'transparent';
-  ctx.shadowBlur = 0;
-  ctx.shadowOffsetY = 0;
+  if (!lowResourceMode) {
+    ctx.shadowColor = 'transparent';
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetY = 0;
+  }
 
   // Clip all inner cells strictly inside rounded container
   ctx.save();
@@ -561,6 +569,7 @@ export function renderStudioFrame(
       1,
       true,
       '',
+      Boolean(input.lowResourceMode),
     );
     drawFilteredCameraSource(
       ctx,
@@ -574,6 +583,7 @@ export function renderStudioFrame(
       input.transitionProgress,
       input.cameraConnected,
       input.cameraName,
+      Boolean(input.lowResourceMode),
     );
   } else {
     drawFilteredCameraSource(
@@ -588,6 +598,7 @@ export function renderStudioFrame(
       1,
       input.cameraConnected,
       input.cameraName,
+      Boolean(input.lowResourceMode),
     );
   }
 
@@ -669,6 +680,7 @@ export function renderStudioFrame(
         input.wallClockMs,
         input.serverTimeOffsetMs ?? 0,
         safeShift,
+        Boolean(input.lowResourceMode),
       );
     }
 

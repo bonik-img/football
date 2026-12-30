@@ -443,6 +443,7 @@ export const CamerasView: React.FC = () => {
                     }
                     className="w-full bg-[#0B0E11] border border-[#2A3342] rounded-md px-3 py-2 text-slate-100 font-mono disabled:opacity-50"
                   >
+                    <option value={15}>15 FPS (Low CPU)</option>
                     <option value={24}>24 FPS</option>
                     <option value={30}>30 FPS</option>
                     <option value={60}>60 FPS</option>

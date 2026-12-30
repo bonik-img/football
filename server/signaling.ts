@@ -5,7 +5,7 @@ import type {
   CameraQualitySettings,
   CameraSlotId,
 } from '../shared/types';
-import { isValidCameraSlot } from '../shared/studioLogic';
+import { computeAutoBitrateStepDown, isValidCameraSlot } from '../shared/studioLogic';
 import { ffmpegEngine } from './ffmpeg';
 import { collectSystemMetrics } from './monitor';
 import {
@@ -17,6 +17,7 @@ import {
 const cameraSockets = new Map<CameraSlotId, Socket>();
 let ioRef: SocketIOServer | null = null;
 let metricsTick = 0;
+let lastCheckedDroppedFrames = 0;
 
 export function getIO(): SocketIOServer | null {
   return ioRef;
@@ -55,8 +56,29 @@ export function attachSignalingServer(httpServer: HttpServer): SocketIOServer {
     metricsTick += 1;
     const room = io.sockets.adapter.rooms.get('studio');
     if (!room || room.size === 0) return;
-    if (getStudioState().lowResourceMode && metricsTick % 3 !== 0) return;
-    io.to('studio').emit('system:metrics', collectSystemMetrics());
+    const st = getStudioState();
+    if (st.lowResourceMode && metricsTick % 3 !== 0) return;
+    const metrics = collectSystemMetrics();
+    io.to('studio').emit('system:metrics', metrics);
+
+    // Automatic weak-network bitrate protection — NEVER alters Final Stream Resolution!
+    if (metrics.streamStatus === 'live') {
+      const delta = metrics.droppedFrames - lastCheckedDroppedFrames;
+      lastCheckedDroppedFrames = metrics.droppedFrames;
+      const suggested = computeAutoBitrateStepDown(st.streamSettings.videoBitrateKbps, delta);
+      if (suggested !== null) {
+        updateStudioState((s) => {
+          s.streamSettings.videoBitrateKbps = suggested;
+        });
+        io.to('studio').emit('stream:bitrate-advice', {
+          bitrateKbps: suggested,
+          droppedDelta: delta,
+        });
+        broadcastStudioState();
+      }
+    } else {
+      lastCheckedDroppedFrames = 0;
+    }
   }, 2000);
   metricsInterval.unref();
 

@@ -93,6 +93,11 @@ export const BroadcastMonitor: React.FC<BroadcastMonitorProps> = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
+    const isPaused = mode === 'preview' && state.previewPaused;
+    if (isPaused) {
+      return undefined;
+    }
+
     let rafId = 0;
 
     const loop = (now: number) => {
@@ -103,11 +108,7 @@ export const BroadcastMonitor: React.FC<BroadcastMonitorProps> = ({
         streamStatusRef.current.status === 'live' ||
         streamStatusRef.current.status === 'connecting';
 
-      // Frame pacing: full stream FPS on air; light 15fps idle or 4fps in Low Resource Mode
-      if (mode === 'preview' && s.previewPaused) {
-        return;
-      }
-
+      // Frame pacing: full stream FPS on air; lightweight 15fps idle or 4fps in Low Resource Mode
       const targetFps =
         mode === 'program' && isLiveStreaming
           ? Math.max(24, s.streamSettings.fps)
@@ -153,10 +154,13 @@ export const BroadcastMonitor: React.FC<BroadcastMonitorProps> = ({
       }
 
       if (animRef.current.transitionProgress < 1) {
-        const dur = Math.max(80, s.transitionDurationMs || 420);
+        const dur = Math.max(80, s.transitionDurationMs || 280);
         animRef.current.transitionProgress = s.lowResourceMode
           ? 1
           : Math.min(1, (now - animRef.current.transitionStartedAt) / dur);
+      } else if (animRef.current.prevCameraVideo) {
+        // Release old camera video reference immediately after transition completes
+        animRef.current.prevCameraVideo = null;
       }
 
       // Smooth L-Shape <-> Full-Screen morphing (instant in Low Resource Mode)
@@ -255,6 +259,7 @@ export const BroadcastMonitor: React.FC<BroadcastMonitorProps> = ({
     mode,
     programCanvasRef,
     serverTimeOffsetRef,
+    state.previewPaused,
     videoAdElRef,
   ]);
 

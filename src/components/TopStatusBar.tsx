@@ -33,7 +33,7 @@ export const TopStatusBar: React.FC<{ onOpenMobileMenu: () => void }> = ({
   const isConnecting = streamStatus.status === 'connecting';
 
   return (
-    <header className="sticky top-0 z-30 h-16 bg-[#0E1217]/95 backdrop-blur border-b border-[#222A36] px-4 lg:px-6 flex items-center justify-between gap-4">
+    <header className="sticky top-0 z-30 h-16 bg-[#0E1217] border-b border-[#222A36] px-4 lg:px-6 flex items-center justify-between gap-4">
       <div className="flex items-center gap-3 min-w-0">
         <button
           type="button"

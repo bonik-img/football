@@ -1,6 +1,7 @@
 import { spawn } from 'child_process';
 import os from 'os';
 import type { SystemMetrics } from '../shared/types';
+import { evaluateHardwareWarnings } from '../shared/studioLogic';
 import { ffmpegEngine } from './ffmpeg';
 import { getStudioState } from './storage';
 
@@ -91,7 +92,9 @@ export function collectSystemMetrics(): SystemMetrics {
 
   const state = getStudioState();
   const stream = ffmpegEngine.getStatus();
+  const caps = ffmpegEngine.getCapabilities();
   const cpuUsagePct = measureCpuUsagePct();
+  const cpuCores = os.cpus().length || 2;
   const ramTotalBytes = os.totalmem();
   const ramFreeBytes = os.freemem();
   const ramUsedBytes = ramTotalBytes - ramFreeBytes;
@@ -103,26 +106,24 @@ export function collectSystemMetrics(): SystemMetrics {
   const connectedPhones = state.cameras.filter((c) => c.status === 'connected').length;
   const activeCameras = connectedPhones;
 
-  const warnings: string[] = [];
-  if (cpuUsagePct >= 85) {
-    warnings.push(
-      'CPU usage is high. Turn on Low Resource Mode or switch output to 1280×720.',
-    );
-  }
-  if (ramUsagePct >= 88) {
-    warnings.push('Memory usage is high. Disconnect unused cameras to maintain stability.');
-  }
-  if (stream.status === 'live' && stream.droppedFrames > 25) {
-    warnings.push('Dropped frames detected. Lower stream bitrate or verify upload speed.');
-  }
-  if (!stream.ffmpegAvailable) {
-    warnings.push('FFmpeg was not detected on PATH. Live RTMPS output requires FFmpeg.');
-  }
+  const warnings = evaluateHardwareWarnings({
+    cpuUsagePct,
+    ramUsagePct,
+    ramTotalMb,
+    cpuCores,
+    resolution: state.resolution,
+    fps: state.streamSettings.fps,
+    connectedCameras: connectedPhones,
+    droppedFrames: stream.droppedFrames,
+    streamStatus: stream.status,
+    ffmpegAvailable: stream.ffmpegAvailable,
+    verifiedHardwareEncoders: caps.hardwareEncoders,
+  });
 
   let networkStatus: SystemMetrics['networkStatus'] = 'online';
   if (stream.status === 'error') {
     networkStatus = 'offline';
-  } else if (stream.status === 'live' && stream.droppedFrames > 25) {
+  } else if (stream.status === 'live' && stream.droppedFrames > 15) {
     networkStatus = 'degraded';
   }
 
