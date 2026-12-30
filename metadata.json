@@ -1,0 +1,6 @@
+{
+  "name": "Football Live Studio",
+  "description": "Local PC web-based live streaming studio for 16:9 landscape football broadcasts with /cam1–/cam6 WebRTC phone cameras, Low Resource Mode, L-shape advertisements, video ads, scoreboard, live ticker, and FFmpeg Facebook RTMPS output.",
+  "requestFramePermissions": ["camera", "microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
